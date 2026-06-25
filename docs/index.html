@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="闲鱼智能客服 Web 控制台 - 女装店铺数据看板在线演示" />
+  <title>闲鱼智能客服 · 看板演示</title>
+  <link rel="stylesheet" href="https://unpkg.com/element-plus@2.4.4/dist/index.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div class="demo-banner">
+  在线演示 · 女装店铺静态看板（数据为示例）
+  <a href="https://github.com/YOUR_USERNAME/xianyu-agent-kefu" target="_blank" rel="noopener">查看 GitHub 源码</a>
+</div>
+
+<div id="app">
+  <el-container class="layout">
+    <el-aside width="200px" class="sidebar">
+      <div class="logo">闲鱼智能客服</div>
+      <el-menu :default-active="page" @select="page=$event" background-color="#1a5fb4" text-color="#fff" active-text-color="#ffd04b">
+        <el-menu-item index="dashboard"><span>数据看板</span></el-menu-item>
+        <el-menu-item index="conversations"><span>对话记录</span></el-menu-item>
+        <el-menu-item index="products"><span>商品管理</span></el-menu-item>
+        <el-menu-item index="settings"><span>系统状态</span></el-menu-item>
+      </el-menu>
+    </el-aside>
+
+    <el-container>
+      <el-header class="header">
+        <div class="header-left">
+          <h2>{{ pageTitle }}</h2>
+          <el-tag :type="statusTagType" effect="dark" round>{{ statusText }}</el-tag>
+        </div>
+        <div class="header-actions">
+          <el-button @click="demoHint">关于演示</el-button>
+          <el-button @click="refreshAll" :loading="loading">刷新</el-button>
+        </div>
+      </el-header>
+
+      <el-main class="main">
+        <div v-if="page==='dashboard'" class="page-panel">
+          <el-row :gutter="16" class="metric-row">
+            <el-col :span="6" v-for="m in metrics" :key="m.key">
+              <el-card shadow="hover" class="metric-card">
+                <div class="metric-label">{{ m.label }}</div>
+                <div class="metric-value" :style="{color: m.color}">{{ m.value }}</div>
+                <div class="metric-sub">{{ m.sub }}</div>
+              </el-card>
+            </el-col>
+          </el-row>
+          <el-row :gutter="16" style="margin-top:16px">
+            <el-col :span="14">
+              <el-card shadow="never">
+                <template #header><span>近 7 日接待趋势</span></template>
+                <div ref="trendChartRef" class="chart-box"></div>
+              </el-card>
+            </el-col>
+            <el-col :span="10">
+              <el-card shadow="never">
+                <template #header><span>今日订单状态分布</span></template>
+                <div ref="orderChartRef" class="chart-box"></div>
+              </el-card>
+            </el-col>
+          </el-row>
+          <el-card shadow="never" style="margin-top:16px">
+            <template #header><span>最近对话</span></template>
+            <el-table class="data-table" :data="recentConversations" border stripe size="small" max-height="360">
+              <el-table-column label="时间" width="165"><template #default="{ row }">{{ fmt(row.created_at) }}</template></el-table-column>
+              <el-table-column label="买家" width="130"><template #default="{ row }">{{ fmt(row.buyer_name) }}</template></el-table-column>
+              <el-table-column label="订单" width="90"><template #default="{ row }">{{ fmt(row.order_status) }}</template></el-table-column>
+              <el-table-column label="买家消息" min-width="160"><template #default="{ row }">{{ fmt(row.buyer_msg) }}</template></el-table-column>
+              <el-table-column label="AI 回复" min-width="200"><template #default="{ row }">{{ fmt(row.bot_reply) }}</template></el-table-column>
+              <el-table-column label="耗时" width="80"><template #default="{ row }">{{ fmtMs(row.response_ms) }}</template></el-table-column>
+            </el-table>
+          </el-card>
+        </div>
+
+        <div v-if="page==='conversations'" class="page-panel">
+          <el-card shadow="never">
+            <el-table class="data-table" :data="conversations" border stripe>
+              <el-table-column label="时间" width="165"><template #default="{ row }">{{ fmt(row.created_at) }}</template></el-table-column>
+              <el-table-column label="类型" width="90">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="row.event_type==='reply'?'success':row.event_type==='inactive'?'warning':'info'">{{ row.event_type }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="买家" width="130"><template #default="{ row }">{{ fmt(row.buyer_name) }}</template></el-table-column>
+              <el-table-column label="订单状态" width="100"><template #default="{ row }">{{ fmt(row.order_status) }}</template></el-table-column>
+              <el-table-column label="买家消息" min-width="160"><template #default="{ row }">{{ fmt(row.buyer_msg) }}</template></el-table-column>
+              <el-table-column label="回复内容" min-width="220"><template #default="{ row }">{{ fmt(row.bot_reply) }}</template></el-table-column>
+              <el-table-column label="响应" width="80"><template #default="{ row }">{{ fmtMs(row.response_ms) }}</template></el-table-column>
+            </el-table>
+          </el-card>
+        </div>
+
+        <div v-if="page==='products'" class="page-panel">
+          <el-card shadow="never">
+            <div class="product-toolbar">
+              <el-button type="success" @click="openAddProductDialog">新增商品</el-button>
+              <el-button @click="refreshAll">刷新列表</el-button>
+            </div>
+            <el-table class="data-table" :data="products" border stripe>
+              <el-table-column label="商品 ID" width="150"><template #default="{ row }">{{ fmt(row.item_id) }}</template></el-table-column>
+              <el-table-column label="标题" min-width="200"><template #default="{ row }">{{ fmt(row.title) }}</template></el-table-column>
+              <el-table-column label="价格" width="100"><template #default="{ row }">{{ row.price ? '¥'+row.price : '-' }}</template></el-table-column>
+              <el-table-column label="备注" min-width="160"><template #default="{ row }">{{ fmt(row.notes) }}</template></el-table-column>
+              <el-table-column label="更新时间" width="165"><template #default="{ row }">{{ fmt(row.updated_at) }}</template></el-table-column>
+              <el-table-column label="操作" width="140" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" size="small" @click="openProductDialog(row)">编辑</el-button>
+                  <el-button link type="danger" size="small" @click="removeProduct(row)">删除</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-card>
+        </div>
+
+        <div v-if="page==='settings'" class="page-panel">
+          <el-card shadow="never">
+            <el-descriptions title="运行配置（演示）" :column="2" border>
+              <el-descriptions-item label="Coze Token">已配置 ✓</el-descriptions-item>
+              <el-descriptions-item label="Bot ID">{{ config.coze_bot_id }}</el-descriptions-item>
+              <el-descriptions-item label="轮询间隔">{{ config.check_interval }} 秒</el-descriptions-item>
+              <el-descriptions-item label="消息合并">已启用</el-descriptions-item>
+              <el-descriptions-item label="跨会话记忆">已启用</el-descriptions-item>
+              <el-descriptions-item label="Inactive 跟进">已启用</el-descriptions-item>
+              <el-descriptions-item label="数据库">{{ config.db_host }} / {{ config.db_name }}</el-descriptions-item>
+              <el-descriptions-item label="运行模式"><el-tag type="warning">静态演示</el-tag></el-descriptions-item>
+            </el-descriptions>
+            <el-alert style="margin-top:20px" title="演示说明" type="info" :closable="false"
+              description="本页面为 GitHub Pages 静态看板，展示女装店铺示例数据。完整版含 Playwright RPA + Coze AI + MySQL，需在本地运行。" />
+          </el-card>
+          <el-card shadow="never" style="margin-top:16px">
+            <template #header><span>示例日志</span></template>
+            <div class="log-box">
+              <div v-for="(log,i) in logs" :key="i" :class="'log-'+log.level.toLowerCase()">{{ log.message }}</div>
+            </div>
+          </el-card>
+        </div>
+      </el-main>
+    </el-container>
+  </el-container>
+
+  <teleport to="body">
+    <div v-if="productDialogVisible" class="product-dialog-overlay" @click.self="productDialogVisible = false">
+      <div class="product-dialog-box" role="dialog" aria-modal="true">
+        <div class="product-dialog-header">
+          <span>{{ productFormMode === 'add' ? '新增商品' : '编辑商品' }}</span>
+          <button type="button" class="product-dialog-close" @click="productDialogVisible = false">×</button>
+        </div>
+        <div class="product-dialog-body">
+          <el-form :model="productForm" label-width="90px">
+            <el-form-item label="商品 ID" required><el-input v-model="productForm.item_id" :disabled="productFormMode === 'edit'" /></el-form-item>
+            <el-form-item label="标题" required><el-input v-model="productForm.title" /></el-form-item>
+            <el-form-item label="价格"><el-input v-model="productForm.price" placeholder="如 99" /></el-form-item>
+            <el-form-item label="备注"><el-input v-model="productForm.notes" type="textarea" :rows="4" /></el-form-item>
+          </el-form>
+        </div>
+        <div class="product-dialog-footer">
+          <el-button @click="productDialogVisible = false">取消</el-button>
+          <el-button type="primary" :loading="productSaving" @click="saveProduct">保存</el-button>
+        </div>
+      </div>
+    </div>
+  </teleport>
+</div>
+
+<script src="https://unpkg.com/vue@3.3.13/dist/vue.global.prod.js"></script>
+<script src="https://unpkg.com/element-plus@2.4.4/dist/index.full.min.js"></script>
+<script src="https://unpkg.com/echarts@5.4.3/dist/echarts.min.js"></script>
+<script src="js/demo-data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
